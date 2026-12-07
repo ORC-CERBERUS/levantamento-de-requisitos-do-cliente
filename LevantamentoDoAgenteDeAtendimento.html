@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Levantamento do agente de atendimento</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+:root{--bg:#faf8f5;--cd:#fff;--tx:#26232b;--mu:#6b6573;--ln:#e0d9d2;--ac:#7a4fa3;--on:#fff;--er:#b3261e;color-scheme:light}
+:root[data-theme=dark]{--bg:#17151b;--cd:#221f27;--tx:#ece8f0;--mu:#a8a1b3;--ln:#38333f;--ac:#d0aaea;--on:#2a1638;--er:#f2a29b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px 56px;padding-top:max(16px,env(safe-area-inset-top))}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:600;font-size:14px}
+#th{width:44px;height:44px;border-radius:50%;border:1px solid var(--ln);background:var(--cd);color:var(--tx);font-size:18px;cursor:pointer}
+.bar{height:6px;border-radius:3px;background:var(--ln);margin:12px 0 24px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .3s}
+h1{font:600 27px/1.25 Georgia,"Iowan Old Style",serif;margin:0 0 8px}
+h2{font:600 19px/1.3 Georgia,"Iowan Old Style",serif;margin:0 0 6px}
+.mu,small{color:var(--mu)}
+.card{background:var(--cd);border:1px solid var(--ln);border-radius:16px;padding:18px;margin:16px 0}
+.f{display:block;margin:0 0 16px;font-weight:600;font-size:15px}
+input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea{width:100%;margin-top:6px;padding:12px;font:inherit;font-weight:400;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:12px}
+input[type=file]{display:block;width:100%;margin-top:8px;font-size:15px;color:var(--tx)}
+textarea{min-height:96px;resize:vertical}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+button,.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin:10px 0 0;padding:12px;border-radius:14px;border:1px solid var(--ln);background:var(--cd);color:var(--tx);font-weight:600;font-size:16px;font-family:inherit;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.6}
+.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.q{margin:0 0 28px}.ql{display:block;font-weight:600;margin-bottom:4px}
+.op{display:flex;gap:12px;align-items:center;min-height:48px;padding:10px 12px;margin-top:8px;border:1px solid var(--ln);border-radius:12px;font-weight:400;cursor:pointer}
+.op input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--ac)}
+.op:has(input:checked){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent)}
+.ot[hidden]{display:none}
+.mic{width:auto;min-height:40px;margin:8px 0 0;padding:8px 16px;font-size:14px}
+.mic.on{border-color:var(--ac);color:var(--ac)}
+.st{font-size:14px;color:var(--mu);margin-top:6px;font-weight:400}
+.st img{display:block;max-width:120px;max-height:120px;border-radius:8px;margin-top:8px}
+.err{color:var(--er)}
+.nav{display:flex;gap:10px}.nav button{margin-top:0}
+#toast{position:fixed;left:16px;right:16px;bottom:24px;background:var(--tx);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:14px;display:none}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><span id="stp"></span><button id="th" type="button" aria-label="Alternar tema claro e escuro">◐</button></header>
+  <div class="bar"><i id="pg"></i></div>
+  <main id="app"></main>
+</div>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+const CAD=[['nome','Seu nome',1],['empresa','Nome da empresa',1],['razao','Razão social'],['cnpj','CNPJ'],['ramo','Ramo da empresa',1],['tel','Número para contato',1],['email','E-mail'],['cidade','Cidade e estado'],['socio','Nome do sócio responsável']];
+const DOCS=[['d1','Documento oficial da empresa com a razão social'],['d2','Documento com foto do sócio · frente em fundo preto'],['d3','Documento com foto do sócio · verso em fundo preto']];
+
+const RAW=[
+['Sobre a empresa',[
+ ['t','Do que se trata a empresa? Conte o que ela vende ou faz e para quem.'],
+ ['t','Quais são as regras de negócio que o agente precisa seguir? Pense em preços, trocas, cancelamentos e o que ele pode ou não prometer.'],
+ ['t','Como funciona o atendimento hoje? Explique horários, canais e como o cliente é atendido do primeiro contato até fechar.']]],
+['Jeito de atender',[
+ ['o','Como deve ser o tom do atendimento?',['Formal','Equilibrado','Descontraído','Bem próximo e leve']],
+ ['o','Uso de emojis',['Nunca','Poucos','Com frequência','Só na saudação']],
+ ['o','Como tratar o cliente?',['Você','Senhor ou senhora','Pelo primeiro nome','Depende do cliente']],
+ ['o','Fora do horário, o agente deve:',['Atender normalmente','Atender e avisar que a equipe responde depois','Só registrar o recado','Não responder']],
+ ['m','Quando o agente deve passar o atendimento para uma pessoa?',['O cliente pede','Reclamação','Negociação ou desconto','Problema de pagamento']]]]
+];
+const SECS=RAW.map(([t,qs],i)=>({t,qs:qs.map(([k,q,o],j)=>({k,q,o,id:'q'+i+'_'+j}))}));
+const S={cad:{},docs:{},ans:{},sec:-1};
+const A=id=>S.ans[id]||(S.ans[id]={sel:[],text:'',other:''});
+const ans=q=>{const a=S.ans[q.id]||{sel:[],text:'',other:''};const v=q.k==='t'?a.text.trim():a.sel.map(o=>o==='Outros'?'Outros'+(a.other.trim()?': '+a.other.trim():''):o).join('; ');return v||'Não respondido'};
+
+const mt=v=>{v=v.replace(/\D/g,'').slice(0,11);return v.length>10?v.replace(/(\d\d)(\d{5})(\d{4})/,'($1) $2-$3'):v.length>6?v.replace(/(\d\d)(\d{4})(\d{0,4})/,'($1) $2-$3'):v.length>2?v.replace(/(\d\d)(\d*)/,'($1) $2'):v};
+const mc=v=>v.replace(/\D/g,'').slice(0,14).replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2');
+function msg(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>e.style.display='none',4000)}
+
+/* ---------- telas ---------- */
+function qhtml(q){
+  const a=A(q.id);
+  if(q.k==='t')return `<div class="q"><label class="ql" for="${q.id}">${esc(q.q)}</label><textarea id="${q.id}" data-t="${q.id}" placeholder="Escreva aqui">${esc(a.text)}</textarea><button type="button" class="mic" data-a="mic" data-for="${q.id}">Falar</button></div>`;
+  const type=q.k==='o'?'radio':'checkbox';
+  return `<div class="q"><div class="ql">${esc(q.q)}${q.k==='m'?' <small>(pode marcar mais de uma)</small>':''}</div>${[...q.o,'Outros'].map(o=>`<label class="op"><input type="${type}" name="${q.id}" data-q="${q.id}" value="${esc(o)}" ${a.sel.includes(o)?'checked':''}><span>${esc(o)}</span></label>`).join('')}<input class="ot" data-o="${q.id}" placeholder="Digite aqui" value="${esc(a.other)}" ${a.sel.includes('Outros')?'':'hidden'}></div>`;
+}
+function render(){
+  const a=$('#app'),n=SECS.length;
+  if(S.sec===-1){
+    $('#stp').textContent='Etapa 1 de 2 · Cadastro';$('#pg').style.width='0%';
+    a.innerHTML=`<h1>Cadastro da empresa</h1><p class="mu">Os campos com * são obrigatórios.</p>
+    <section class="card">${CAD.map(([k,l,r])=>`<label class="f">${l}${r?' *':''}<input data-c="${k}" value="${esc(S.cad[k])}" ${k==='tel'?'inputmode="tel"':''} ${k==='email'?'type="email"':''} autocomplete="off"></label>`).join('')}</section>
+    <section class="card"><h2>Documentos</h2><p class="mu">Anexe PDF sem senha, JPG ou PNG, até 8 MB por arquivo. Os documentos serão incluídos no PDF da etapa 1.</p>
+    ${DOCS.map(([id,l])=>`<div class="f">${l}<input type="file" accept="application/pdf,image/*" data-d="${id}"><div class="st" id="st-${id}"></div></div>`).join('')}</section>
+    <section class="card"><button class="pri" data-a="pdf1">Baixar PDF da etapa 1</button><button data-a="go2">Ir para a etapa 2</button><div id="dl"></div></section>`;
+    DOCS.forEach(([id])=>setSt(id));
+  }else if(S.sec<n){
+    const s=SECS[S.sec];
+    $('#stp').textContent=`Etapa 2 de 2 · Seção ${S.sec+1} de ${n}`;$('#pg').style.width=((S.sec+1)/(n+1)*100)+'%';
+    a.innerHTML=`<h1>${esc(s.t)}</h1><p class="mu">Responda o que souber. Você pode pular o resto.</p><section class="card">${s.qs.map(qhtml).join('')}</section><div class="nav"><button data-a="back">Voltar</button><button class="pri" data-a="next">${S.sec===n-1?'Finalizar':'Próximo'}</button></div>`;
+  }else{
+    const qs=SECS.flatMap(s=>s.qs),done=qs.filter(q=>ans(q)!=='Não respondido').length;
+    $('#stp').textContent='Tudo pronto';$('#pg').style.width='100%';
+    a.innerHTML=`<h1>Obrigado${S.cad.nome?', '+esc(S.cad.nome.trim().split(' ')[0]):''}!</h1><p class="mu">Suas respostas estão prontas. Baixe o PDF e envie para quem vai configurar o agente.</p><div class="card"><b>${esc(S.cad.empresa)}</b> · ${esc(S.cad.ramo)}<br>${done} de ${qs.length} perguntas respondidas.</div><button class="pri" data-a="pdf2">Baixar PDF da etapa 2</button><button data-a="pdfall">Baixar PDF completo (etapas 1 e 2)</button><button data-a="back">Voltar</button><div id="dl"></div>`;
+  }
+  scrollTo(0,0);
+}
+
+/* ---------- anexos ---------- */
+async function readDoc(f){
+  if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){
+    const bytes=new Uint8Array(await f.arrayBuffer());let pages=0;
+    if(window.PDFLib){try{pages=(await PDFLib.PDFDocument.load(bytes)).getPageCount()}catch(e){throw new Error('PDF com senha ou danificado')}}
+    return {name:f.name,kind:'pdf',bytes,pages};
+  }
+  const url=URL.createObjectURL(f);
+  try{
+    const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('formato de imagem não suportado'));i.src=url});
+    const k=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    const bin=atob(c.toDataURL('image/jpeg',.85).split(',')[1]);const bytes=Uint8Array.from(bin,ch=>ch.charCodeAt(0));
+    const t=document.createElement('canvas'),tk=120/Math.max(c.width,c.height);t.width=Math.round(c.width*tk);t.height=Math.round(c.height*tk);
+    t.getContext('2d').drawImage(c,0,0,t.width,t.height);
+    return {name:f.name,kind:'img',bytes,thumb:t.toDataURL('image/jpeg',.7)};
+  }finally{URL.revokeObjectURL(url)}
+}
+function setSt(id){
+  const st=$('#st-'+id);if(!st)return;const d=S.docs[id];st.className='st';
+  if(!d){st.textContent='';const i=document.querySelector(`[data-d="${id}"]`);if(i)i.value='';return}
+  st.innerHTML='Selecionado · <b>'+esc(d.name)+'</b>'+(d.pages?` (${d.pages} pág.)`:'')+`<br><button type="button" class="mic" data-a="rm" data-id="${id}">Remover</button>`+(d.thumb?`<img src="${d.thumb}" alt="">`:'');
+}
+async function pick(t){
+  const id=t.dataset.d,f=t.files[0],st=$('#st-'+id);if(!f)return;
+  if(f.size>8*1048576){st.className='st err';st.textContent='Arquivo maior que 8 MB. Escolha um menor.';t.value='';return}
+  st.className='st';st.textContent='Lendo arquivo...';
+  try{S.docs[id]=await readDoc(f);setSt(id)}
+  catch(e){delete S.docs[id];st.className='st err';st.textContent='Não consegui ler "'+f.name+'" ('+(e.message||e)+'). Se o arquivo estiver no iCloud, baixe no aparelho e escolha de novo.';t.value=''}
+}
+
+/* ---------- PDF ---------- */
+async function buildPdf(parts){
+  const {PDFDocument,StandardFonts,rgb}=PDFLib;
+  const doc=await PDFDocument.create();
+  const F=await doc.embedFont(StandardFonts.Helvetica),B=await doc.embedFont(StandardFonts.HelveticaBold);
+  const W=595,H=842,M=50,TW=W-2*M;let pg,y;const links=[];
+  const np=()=>{pg=doc.addPage([W,H]);y=H-M};
+  const cl=s=>String(s==null?'':s).replace(/[^\n\x20-\x7E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g,'');
+  const wrap=(t,f,s)=>{const out=[];for(const p of cl(t).split('\n')){let l='';for(let w of p.split(' ')){
+    while(f.widthOfTextAtSize(w,s)>TW){let k=w.length;while(k>1&&f.widthOfTextAtSize(w.slice(0,k),s)>TW)k--;if(l){out.push(l);l=''}out.push(w.slice(0,k));w=w.slice(k)}
+    const c=l?l+' '+w:w;if(l&&f.widthOfTextAtSize(c,s)>TW){out.push(l);l=w}else l=c}
+    out.push(l)}return out};
+  const tx=(t,f=F,s=10.5,gap=4,c=rgb(.15,.14,.17))=>{for(const l of wrap(t,f,s)){if(y<M+s)np();pg.drawText(l,{x:M,y:y-s,size:s,font:f,color:c});y-=s*1.4}y-=gap};
+  const c=S.cad;np();
+  tx(parts.length>1?'Levantamento de requisitos · Agente de atendimento':parts[0]===1?'Etapa 1 · Cadastro da empresa':'Etapa 2 · Levantamento de requisitos',B,17,8);
+  [['Empresa',c.empresa],['Ramo',c.ramo],['Respondente',c.nome],['Contato',c.tel],['Data',new Date().toLocaleDateString('pt-BR')]].forEach(([k,v])=>tx(k+': '+(v||'Não informado'),F,10.5,1));
+  y-=10;
+  if(parts.includes(1)){
+    tx('Etapa 1 · Cadastro da empresa',B,13,6);
+    CAD.filter(([k])=>!['nome','empresa','ramo','tel'].includes(k)).forEach(([k,l])=>tx(l+': '+(c[k]||'Não informado'),F,10.5,2));
+    y-=8;tx('Documentos anexados',B,13,6);
+    DOCS.forEach(([id,l])=>{
+      const d=S.docs[id];
+      if(!d){tx(l+': não anexado');return}
+      tx(l,B,10.5,1);if(y<M+16)np();
+      const lt=cl('Abrir '+(d.kind==='pdf'?'PDF':'imagem')+' anexo: '+d.name.slice(0,45));
+      pg.drawText(lt,{x:M,y:y-11,size:10.5,font:F,color:rgb(.1,.3,.8)});
+      links.push({pg,x:M,y:y-13,w:Math.min(TW,F.widthOfTextAtSize(lt,10.5)),h:15,id});y-=28;
+    });
+    y-=8;
+  }
+  if(parts.includes(2)){
+    SECS.forEach((s,i)=>{y-=6;tx((i+1)+'. '+s.t,B,13,6);s.qs.forEach(q=>{tx(q.q,B,10.5,1);tx(ans(q),F,10.5,9)})});
+  }
+  if(parts.includes(1)){
+    const tgt={};
+    for(const [id,l] of DOCS){
+      const d=S.docs[id];if(!d)continue;
+      try{
+        if(d.kind==='pdf'){const src=await PDFDocument.load(d.bytes);const ps=await doc.copyPages(src,src.getPageIndices());ps.forEach(p=>doc.addPage(p));tgt[id]=ps[0]}
+        else{
+          const im=await doc.embedJpg(d.bytes),p=doc.addPage([W,H]);
+          p.drawText(cl(l),{x:M,y:H-M-10,size:11,font:B});
+          const k=Math.min((W-2*M)/im.width,(H-2*M-30)/im.height);
+          p.drawImage(im,{x:(W-im.width*k)/2,y:H-M-30-im.height*k,width:im.width*k,height:im.height*k});tgt[id]=p;
+        }
+      }catch(e){const p=doc.addPage([W,H]);p.drawText(cl('Não foi possível incluir: '+d.name),{x:M,y:H-M-10,size:11,font:F});tgt[id]=p}
+    }
+    links.forEach(L=>{const t=tgt[L.id];if(!t)return;
+      const ref=doc.context.register(doc.context.obj({Type:'Annot',Subtype:'Link',Rect:[L.x,L.y,L.x+L.w,L.y+L.h],Border:[0,0,0],Dest:[t.ref,'Fit']}));
+      L.pg.node.addAnnot(ref)});
+  }
+  return await doc.save();
+}
+const slug=s=>String(s||'empresa').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'empresa';
+let LAST=null;
+function save(bytes,name,host){
+  const blob=new Blob([bytes],{type:'application/pdf'}),url=URL.createObjectURL(blob);LAST={blob,name};
+  if(DL){DL.save({filename:name,data:blob}).then(()=>{host.innerHTML='<p>PDF salvo.</p>'}).catch(e=>{if(!e||e.code!=='declined')host.innerHTML='<p class="err">Não foi possível salvar o PDF aqui. Abra o artefato no navegador e tente de novo.</p>'});return}
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  let canShare=false;try{canShare=!!(navigator.canShare&&navigator.canShare({files:[new File([blob],name,{type:'application/pdf'})]}))}catch(e){}
+  host.innerHTML=`<p>PDF pronto. Se o download não começou, use uma das opções abaixo.</p><a class="btn" href="${url}" target="_blank" rel="noopener">Abrir PDF</a>${canShare?'<button data-a="share">Compartilhar ou salvar em Arquivos</button>':''}`;
+}
+async function makePdf(parts,tag,btn){
+  const host=$('#dl');
+  if(!window.PDFLib){host.innerHTML='<p class="err">Não consegui carregar a biblioteca de PDF. Conecte-se à internet, recarregue a página e tente de novo. Se estiver abrindo pelo app Arquivos, abra o arquivo no Safari.</p>';return}
+  const old=btn.textContent;btn.disabled=true;btn.textContent='Gerando PDF...';
+  try{save(await buildPdf(parts),'levantamento-'+slug(S.cad.empresa)+'-'+tag+'.pdf',host)}
+  catch(e){host.innerHTML='<p class="err">Não foi possível gerar o PDF: '+esc(e.message||e)+'</p>'}
+  finally{btn.disabled=false;btn.textContent=old}
+}
+function okCad(){
+  const falta=CAD.filter(([k,l,r])=>r&&!(S.cad[k]||'').trim());
+  if(falta.length&&$('#dl')){$('#dl').innerHTML='<p class="err">Preencha os campos obrigatórios: '+falta.map(f=>f[1]).join(', ')+'.</p>';return false}
+  return true;
+}
+
+/* ---------- microfone ---------- */
+let rec=null,DICT=null,DL=null,dictBtn=null;
+if(window.claude&&claude.use){
+  claude.use('dictation').then(d=>{DICT=d;if(d){d.onFinal(({text})=>{if(dictBtn){const ta=document.getElementById(dictBtn.dataset.for);ta.value=(ta.value?ta.value+' ':'')+text.trim();A(ta.dataset.t).text=ta.value}});d.onState(({state})=>{if(dictBtn&&state==='idle'){dictBtn.textContent='Falar';dictBtn.classList.remove('on')}})}}).catch(()=>{});
+  claude.use('downloads').then(d=>{DL=d}).catch(()=>{});
+}
+function mic(btn){
+  if(DICT){
+    if(dictBtn===btn&&btn.classList.contains('on')){DICT.stop();return}
+    dictBtn=btn;btn.textContent='Parar';btn.classList.add('on');
+    DICT.start().catch(()=>{btn.textContent='Falar';btn.classList.remove('on');msg('Não consegui usar o microfone. Digite a resposta.')});return;
+  }
+  if(!SR){msg('Ditado não disponível aqui. Digite a resposta.');return}
+  if(rec){rec.stop();return}
+  const ta=document.getElementById(btn.dataset.for),r=new SR();
+  r.lang='pt-BR';r.continuous=true;r.interimResults=false;rec=r;btn.textContent='Parar';btn.classList.add('on');
+  r.onresult=e=>{let s='';for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)s+=e.results[i][0].transcript;
+    if(s){ta.value=(ta.value?ta.value+' ':'')+s.trim();A(ta.dataset.t).text=ta.value}};
+  r.onerror=()=>msg('Não consegui usar o microfone. Confira a permissão ou digite a resposta.');
+  r.onend=()=>{rec=null;btn.textContent='Falar';btn.classList.remove('on')};
+  try{r.start()}catch(e){rec=null;btn.textContent='Falar';btn.classList.remove('on')}
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.c){let v=t.value;if(t.dataset.c==='tel'){v=mt(v);t.value=v}if(t.dataset.c==='cnpj'){v=mc(v);t.value=v}S.cad[t.dataset.c]=v}
+  else if(t.dataset.t)A(t.dataset.t).text=t.value;
+  else if(t.dataset.o)A(t.dataset.o).other=t.value;
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.d)pick(t);
+  else if(t.dataset.q){const box=t.closest('.q'),sel=[...box.querySelectorAll('input[data-q]:checked')].map(i=>i.value);A(t.dataset.q).sel=sel;box.querySelector('.ot').hidden=!sel.includes('Outros')}
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+  if(a==='mic')mic(b);
+  else if(a==='share'&&LAST){const f=new File([LAST.blob],LAST.name,{type:'application/pdf'});navigator.share({files:[f]}).catch(()=>{})}
+  else if(a==='rm'){delete S.docs[b.dataset.id];setSt(b.dataset.id)}
+  else if(a==='pdf1'){if(okCad())makePdf([1],'etapa1',b)}
+  else if(a==='go2'){if(okCad()){S.sec=0;render()}}
+  else if(a==='back'){S.sec--;render()}
+  else if(a==='next'){S.sec++;render()}
+  else if(a==='pdf2')makePdf([2],'etapa2',b);
+  else if(a==='pdfall')makePdf([1,2],'completo',b);
+});
+const root=document.documentElement;
+root.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+$('#th').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark'};
+render();
+</script>
+</body>
+</html>
